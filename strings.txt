@@ -127,3 +127,7 @@ PLUGIN_SQUEEZESONIC_PREFS_AUTH_TYPE
 PLUGIN_SQUEEZESONIC_PREFS_TRACK_NUMBER
 	EN	Show track numbers
 	FR	Afficher les numéros de piste
+
+PLUGIN_SQUEEZESONIC_PREFS_ALBUM_YEAR
+	EN	Show album years
+	FR	Afficher l'année des albums

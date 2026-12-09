@@ -42,5 +42,6 @@
                         </select>
 		[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_TRACK_NUMBER" desc="Show the track number on the left of track names" %]<input type="checkbox" name="showTrackNumber" id="showTrackNumber" value="1" [% prefs.showTrackNumber ? "checked" : "" %] />[% END %]
+		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_ALBUM_YEAR" desc="Show the year after album names in the menus" %]<input type="checkbox" name="showAlbumYear" id="showAlbumYear" value="1" [% prefs.showAlbumYear ? "checked" : "" %] />[% END %]
 	[% END %]
 [% PROCESS settings/footer.html %]

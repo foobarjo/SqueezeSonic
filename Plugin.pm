@@ -401,6 +401,14 @@ sub albumList {
 	}, 'getAlbumList2',$id,$prefs->get('tlists'),$pa);
 }
 
+# " (1998)" after an album name, if the option is checked.
+# Only for what is displayed in the menus: the queue is left alone, because the album name there
+# is what Lyrion sends to Last.fm
+sub _yearSuffix {
+	my ($name, $year) = @_;
+	return $name && $year && $prefs->get('showAlbumYear') ? " ($year)" : '';
+}
+
 sub _formatAlbum {
 	my ($album) = @_;
 
@@ -416,6 +424,11 @@ sub _formatAlbum {
               			album_id => $album->{id},
                 		}],
 			};
+	if ($prefs->get('showAlbumYear') && $album->{year}) {
+		# saved favorites keep the name without the year
+		$formated->{favorites_title} = $formated->{name};
+		$formated->{$_} .= " ($album->{year})" for qw(name line1);
+	}
 	return $formated;
 }
 
@@ -502,7 +515,7 @@ sub _formatTrack {
 	my $formated = {
         	        name  => $track->{title} . ($track->{artist} ? " - $track->{artist}" : ''),
                 	line1 => $track->{title},
-                	line2 => $track->{artist} . ($track->{artist} && $track->{album} ? ' - ' : '') . $track->{album},
+                	line2 => $track->{artist} . ($track->{artist} && $track->{album} ? ' - ' : '') . $track->{album} . _yearSuffix($track->{album}, $track->{year}),
                 	image => $track->{image},
                 	play  => $track->{play},
                 	on_select => 'play',

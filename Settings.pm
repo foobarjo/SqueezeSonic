@@ -72,6 +72,7 @@ sub handler {
 		}
 		# an unchecked box is not submitted
 		$prefs->set('showTrackNumber', $params->{'showTrackNumber'} ? 1 : 0);
+		$prefs->set('showAlbumYear', $params->{'showAlbumYear'} ? 1 : 0);
 	}
 
 	$params->{'prefs'}->{'username'} = $prefs->get('username');
@@ -84,6 +85,7 @@ sub handler {
 	$params->{'prefs'}->{'transcodeBitrate'} = $prefs->get('transcodeBitrate') || 'raw';
 	$params->{'prefs'}->{'transcodeFormat'} = $prefs->get('transcodeFormat') || 'raw';
 	$params->{'prefs'}->{'showTrackNumber'} = $prefs->get('showTrackNumber');
+	$params->{'prefs'}->{'showAlbumYear'} = $prefs->get('showAlbumYear');
 	$params->{'prefs'}->{'asize'} = $prefs->get('asize') || '800';
 	$params->{'prefs'}->{'auth'} = $prefs->get('auth') || 'token';
 
