@@ -6,6 +6,8 @@ use Scalar::Util qw(blessed);
 use Slim::Utils::Log;
 use Slim::Utils::Misc;
 use Slim::Utils::Prefs;
+use Slim::Networking::SimpleAsyncHTTP;
+use Slim::Music::Info;
 
 use Plugins::SqueezeSonic::API;
 
@@ -67,6 +69,9 @@ sub parseDirectHeaders {
 # keys being fetched, or that failed in the last minute
 my %pending;
 
+# what the server really sends for a song address (format, bitrate in bits/s), found when it is played
+my %actual;
+
 sub getMetadataFor {
 	my ( $class, $client, $url ) = @_;
 
@@ -93,6 +98,10 @@ sub getMetadataFor {
 	my ($bitrate) = $url =~ m{-([^-.]+)\.[^.]+$};
 	if ($bitrate eq "raw") {
 		$bitrate = $track->{bitRate};
+	}
+	if (my $sent = $actual{$url}) {
+		$format  = $sent->{type} if $sent->{type};
+		$bitrate = $sent->{bitrate} / 1000 if $sent->{bitrate};
 	}
 	my $meta = {
 		title    => $track->{title} || $track->{id},
@@ -123,7 +132,10 @@ sub getNextTrack {
 		my $stream;
 
 		# the server does not know this song, or could not be reached
-		return $errorCb->('Failed to get next track', 'SqueezeSonic') unless $track->{suffix};
+		unless ($track->{suffix}) {
+			$log->warn("the server does not know song $id, or could not be reached");
+			return $errorCb->('Failed to get next track', 'SqueezeSonic');
+		}
 
 		my $auth=Plugins::SqueezeSonic::API->getAuth();
 
@@ -152,8 +164,55 @@ sub getNextTrack {
 		$song->streamUrl($stream);
 		$song->duration($track->{duration});
 		$song->bitrate($br);
-		$successCb->();
+
+		# Servers do not always send what was asked: no transcoder, no profile for the format (ogg), or
+		# a transcoder that answers in its own format. Lyrion chooses its decoder from the type before it
+		# opens the stream, and a wrong one plays silence, so ask the server what it will send.
+		_probeFormat($stream, sub {
+			my ($mime, $type, $length) = @_;
+			if ($type && $type ne $format) {
+				$log->warn("the server sends $mime for $url, not $format: playing it as $type");
+				Slim::Music::Info::setContentType($url, $type);
+				# Lyrion keeps the type it first found (from the address) for 5 minutes
+				Slim::Schema->clearContentTypeCache($url);
+			}
+			$song->pluginData(mime => $mime) if $mime;
+
+			# the bitrate shown is the one of the original file, which is wrong when the server transcodes
+			# without a limit; when it tells the size of what it sends, work it out from that
+			my $real;
+			if ($length && $track->{duration}) {
+				$real = int($length * 8 / $track->{duration});
+				undef $real unless $real >= 8000 && $real <= 5_000_000;
+				$song->bitrate($real) if $real;
+			}
+			%actual = () if scalar keys %actual > 200;
+			$actual{$url} = { type => ($type && $type eq 'flc' ? 'flc' : $type) || $format, bitrate => $real };
+			$successCb->();
+		});
 	}, $id);
+}
+
+# HEAD request on the stream address: the type and size of what the server will send, or nothing if it cannot tell
+sub _probeFormat {
+	my ($stream, $cb) = @_;
+
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub {
+			my $http = shift;
+			my $mime = $http->headers->content_type;
+			$mime =~ s/;.*//s if $mime;
+			my $type = $mime ? Slim::Music::Info::mimeToType($mime) : undef;
+			$type = 'flc' if $type && $type eq 'flac';
+			$cb->($mime, $type, $http->headers->content_length);
+		},
+		sub {
+			$log->info("could not find out the format of the stream: " . ($_[1] || ''));
+			$cb->();
+		},
+		{ timeout => 10, cache => 0 },
+	# Lyrion adds "Icy-MetaData: 1" to every request; Airsonic-Advanced and Subsonic hang on it
+	)->head($stream, 'Icy-MetaData' => 0);
 }
 
 sub audioScrobblerSource {
