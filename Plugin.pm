@@ -357,7 +357,7 @@ sub albumList {
 
 	if ($args->{mode} eq "byGenre") {
         	$id = $args->{genre};
-               	$pa = "type=byGenre&genre=" . $args->{genre} . "&size=" . $prefs->get('slists');
+               	$pa = "type=byGenre&genre=" . uri_escape_utf8($args->{genre}) . "&size=" . $prefs->get('slists');
 		$img = 'html/images/albums.png';
         } else { 
 	        $id = $args->{mode};
@@ -542,7 +542,7 @@ sub startRadioGenre {
                         push @$tracks, $track->{play};
                 }
 		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . $args->{genre} . "&count=" . $prefs->get('slists'));
+        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artist {
