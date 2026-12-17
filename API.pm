@@ -122,11 +122,13 @@ sub getSong {
 	submitQuery(sub {
 		my $song = shift->{'subsonic-response'}->{song};
 
-		if ($song) {
-			$song->{image} = Plugins::SqueezeSonic::Plugin::_getImage($song->{coverArt});
+		return $cb->({}) unless $song;
+
+		Plugins::SqueezeSonic::Plugin::_withAlbumCover($song, sub {
+			$song->{image} = Plugins::SqueezeSonic::Plugin::_getImage(Plugins::SqueezeSonic::Plugin::_trackCover($song));
 			cacheSet("getSong" . $key, $song, $prefs->get('tmusic'));
-		}
-		$cb->($song || {});
+			$cb->($song);
+		});
 	}, "getSong?id=" . uri_escape_utf8($id));
 }
 
