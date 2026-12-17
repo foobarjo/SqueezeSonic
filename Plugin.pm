@@ -448,6 +448,10 @@ sub _cacheTrack {
 		$bitrate = $prefs->get('transcodeBitrate');
 		$track->{bitrate} = $bitrate;
 	}
+	# above the limit the song has to be re-encoded, which only a lossy format can do
+	if ($bitrate ne 'raw' && $track->{bitRate} > $bitrate && $format !~ /^(?:mp3|ogg|oga|opus|aac)$/) {
+		$format = 'mp3';
+	}
 	my $tid = $track->{id} . "-" . $bitrate . "." . $format;
 
 	if ($prefs->get('suburl') =~ m/^https/){

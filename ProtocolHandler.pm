@@ -135,13 +135,14 @@ sub getNextTrack {
 		my $subsonic_format = $format;
 		$subsonic_format =~ s/^flc$/flac/;
 
-		if ($subsonic_format eq $track->{suffix}) {
+		# "raw" sends the original file, whatever the bitrate limit says
+		if ($subsonic_format eq $track->{suffix} && ($bitrate eq "raw" || $track->{bitRate} <= $bitrate)) {
 			$subsonic_format = "raw";
 		}
 		my $transcode = "format=" . $subsonic_format;
 		if ($bitrate ne "raw") {
 			$transcode = $transcode . "&estimateContentLength=true&maxBitRate=" . $bitrate;
-			$br = $bitrate*1000;
+			$br = ($subsonic_format eq "raw" ? $track->{bitRate} : $bitrate)*1000;
 		} else {
 			$br = $track->{bitRate}*1000;
 		}
