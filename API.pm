@@ -1,9 +1,12 @@
 package Plugins::SqueezeSonic::API;
 
 use strict;
+use URI::Escape qw(uri_escape_utf8);
 
 use JSON::XS::VersionOneAndTwo;
 use Digest::MD5 qw(md5_hex);
+use Encode qw(encode_utf8);
+use URI::Escape qw(uri_escape_utf8);
 
 use Slim::Utils::Cache;
 use Slim::Utils::Log;
@@ -15,15 +18,16 @@ my $log = logger('plugin.squeezesonic');
 
 sub getAuth {
 	my $auth;
-	my $user = $prefs->get('username');
+	my $user = uri_escape_utf8($prefs->get('username'));
 	my $pass = $prefs->get('password');
 	if ( $prefs->get('auth') eq "password" ) {
+		$pass = uri_escape_utf8($pass);
 		$auth = "u=$user&p=$pass&v=1.11.0&f=json&c=SqueezeSonic";
 		return $auth;
 	}
 	my @chars = ('A'..'Z', 'a'..'z', 0..9);
 	my $salt = join '', map $chars[rand @chars], 0..8;
-        my $token = md5_hex($pass . $salt);
+        my $token = md5_hex(encode_utf8($pass . $salt));
 	$auth = "u=$user&t=$token&s=$salt&v=1.11.0&f=json&c=SqueezeSonic";
 	return $auth;
 }
@@ -85,12 +89,19 @@ sub cacheClear {
 sub get {
         my ($class, $cb, $command, $id, $timeout, $params) = @_;
 
-        my $cached = cacheGet($command . $id) || "nc";
+	# the same list differs between servers, users and parameters; songs are also
+	# cached elsewhere under their plain name
+	my $key = $command . $id;
+	$key .= md5_hex(encode_utf8(join "\n", $prefs->get('suburl'), $prefs->get('username'), $params)) if $command ne 'getSong';
+
+        my $cached = cacheGet($key) || "nc";
         if ($cached eq "nc") {
                 my $query = $command . "?" . $params;
                 submitQuery(sub {
                         my $result = shift;
-                        cacheSet($command . $id,$result, $timeout);
+			# do not remember failures
+			my $status = $result->{'subsonic-response'}->{status};
+			__PACKAGE__->cacheSet($key, $result, $timeout) if $status eq 'ok';
                         $cb->($result);
 
                 }, $query);
