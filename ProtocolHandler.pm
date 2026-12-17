@@ -20,7 +20,7 @@ sub scanUrl {
 sub getFormatForURL {
 	my ($class, $url) = @_;
 	
-	my ($format) = $url =~ m{\.(.+?)$};
+	my ($format) = $url =~ m{\.([^.]+)$};
 
 	if ($format =~ /^flac$/) {
 		$format =~ s/flac/flc/;
@@ -115,17 +115,20 @@ sub getNextTrack {
 	my ($class, $song, $successCb, $errorCb) = @_;
 	
 	my $url = $song->currentTrack()->url;
-	my ($id) = $url =~ m{^sonics?://(.+?)$};
-	my ($tid) = $url =~ m{^sonics?://(.*)-};;
+	my ($id) = $url =~ m{^sonics?://(.+)$};
+	my ($tid) = $url =~ m{^sonics?://(.+)-[^-.]+\.[^.]+$};
 	Plugins::SqueezeSonic::API->getSong(sub {
 		my $track = shift;
 		my $br;
 		my $stream;
 
+		# the server does not know this song, or could not be reached
+		return $errorCb->('Failed to get next track', 'SqueezeSonic') unless $track->{suffix};
+
 		my $auth=Plugins::SqueezeSonic::API->getAuth();
 
-		my ($format) = $url =~ m{\.(.+?)$};
-		my ($bitrate) = ($url =~ m{-(.*)\.});
+		my ($format) = $url =~ m{\.([^.]+)$};
+		my ($bitrate) = $url =~ m{-([^-.]+)\.[^.]+$};
 
 		$tid = $track->{streamId} if $track->{type} eq 'podcast';
 
@@ -149,8 +152,6 @@ sub getNextTrack {
 		$song->duration($track->{duration});
 		$song->bitrate($br);
 		$successCb->();
-		return;
-		$errorCb->('Failed to get next track', 'SqueezeSonic');
 	}, $id);
 }
 
