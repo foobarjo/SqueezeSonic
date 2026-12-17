@@ -445,8 +445,8 @@ sub _cacheTrack {
 	}
 	my $bitrate = "raw";
 	if ($prefs->get('transcodeBitrate') ne 'raw') {
-		$bitrate = "$prefs->get('transcodeBitrate')";
-		$track->{bitrate} = $prefs->get('transcode');
+		$bitrate = $prefs->get('transcodeBitrate');
+		$track->{bitrate} = $bitrate;
 	}
 	my $tid = $track->{id} . "-" . $bitrate . "." . $format;
 
