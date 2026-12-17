@@ -1,6 +1,7 @@
 package Plugins::SqueezeSonic::API;
 
 use strict;
+use URI::Escape qw(uri_escape_utf8);
 
 use JSON::XS::VersionOneAndTwo;
 use Digest::MD5 qw(md5_hex);
@@ -107,7 +108,7 @@ sub getSong {
 			cacheSet("getSong" . $key, $song, $prefs->get('tmusic'));
 		}
 		$cb->($song || {});
-	}, "getSong?id=" . $id);
+	}, "getSong?id=" . uri_escape_utf8($id));
 }
 
 sub get {
