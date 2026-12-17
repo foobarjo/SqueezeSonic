@@ -65,36 +65,51 @@ sub parseDirectHeaders {
 	return (undef, $bitrate, 0, undef, $type, $length, undef);
 }
 
+# keys being fetched, or that failed in the last minute
+my %pending;
+
 sub getMetadataFor {
 	my ( $class, $client, $url ) = @_;
 
-	my ($id) = $url =~ m{^sonics?://(.+?)$};
-	Plugins::SqueezeSonic::API->get(sub {
-		my $track = shift;
-		my $bitrate;
-		
-		my ($format) = $url =~ m{\.(.+?)$};
+	my ($id) = $url =~ m{^sonics?://(.+)$};
+	my $track = Plugins::SqueezeSonic::API->cachedSong($id);
 
-		my ($bitrate) = ($url =~ m{-(.*)\.});
-		if ($bitrate eq "raw") {
-			$bitrate = $track->{bitRate};
+	# LMS needs an answer now: fetch in the background and tell it when done
+	if (!$track) {
+		if (!$pending{$id} || $pending{$id} < time()) {
+			$pending{$id} = time() + 60;
+			Plugins::SqueezeSonic::API->getSong(sub {
+				return unless shift->{id};
+				delete $pending{$id};
+				if ($client) {
+					$client->currentPlaylistUpdateTime( Time::HiRes::time() );
+					Slim::Control::Request::notifyFromArray( $client, [ 'newmetadata' ] );
+				}
+			}, $id);
 		}
-		my $meta = {
-                	title    => $track->{title} || $track->{id},
-                	album    => $track->{album} || '',
-                	albumId  => $track->{albumId} || '',
-                	artist   => $track->{artist} || '',
-                	artistId => $track->{artistId} || '',
-                	cover    => $track->{image} || '',
-                	duration => $track->{duration} || 0,
-                	year     => $track->{year} || 0,
-			type	 => $format || '',
-			bitrate  => $bitrate || '',
-        	};
+		return {};
+	}
 
-		$meta->{bitrate} = sprintf("%.0f" . Slim::Utils::Strings::string('KBPS'), $meta->{bitrate});
-		return $meta;
-	},'getSong',$id,$prefs->get('tmusic'),"id=" . $id);
+	my ($format) = $url =~ m{\.([^.]+)$};
+	my ($bitrate) = $url =~ m{-([^-.]+)\.[^.]+$};
+	if ($bitrate eq "raw") {
+		$bitrate = $track->{bitRate};
+	}
+	my $meta = {
+		title    => $track->{title} || $track->{id},
+		album    => $track->{album} || '',
+		albumId  => $track->{albumId} || '',
+		artist   => $track->{artist} || '',
+		artistId => $track->{artistId} || '',
+		cover    => $track->{image} || '',
+		duration => $track->{duration} || 0,
+		year     => $track->{year} || 0,
+		type     => $format || '',
+		bitrate  => $bitrate || '',
+	};
+
+	$meta->{bitrate} = sprintf("%.0f" . Slim::Utils::Strings::string('KBPS'), $meta->{bitrate});
+	return $meta;
 }
 
 sub getNextTrack {
@@ -103,7 +118,7 @@ sub getNextTrack {
 	my $url = $song->currentTrack()->url;
 	my ($id) = $url =~ m{^sonics?://(.+?)$};
 	my ($tid) = $url =~ m{^sonics?://(.*)-};;
-	Plugins::SqueezeSonic::API->get(sub {
+	Plugins::SqueezeSonic::API->getSong(sub {
 		my $track = shift;
 		my $br;
 		my $stream;
@@ -137,7 +152,7 @@ sub getNextTrack {
 		$successCb->();
 		return;
 		$errorCb->('Failed to get next track', 'SqueezeSonic');
-	},'getSong',$id,$prefs->get('tmusic'),"id=" . $id);
+	}, $id);
 }
 
 sub audioScrobblerSource {
