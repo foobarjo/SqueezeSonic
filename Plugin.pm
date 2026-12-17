@@ -696,7 +696,7 @@ sub artistAlbums {
 
 sub _getImage {
 	my ($imageId)= @_;
-	my $auth = Plugins::SqueezeSonic::API->getAuth();
+	my $auth = Plugins::SqueezeSonic::API::coverAuth();
 
 	my $art = $prefs->get('suburl') . "/rest/getCoverArt?id=" . $imageId . "&size=" . $prefs->get('asize') . "&$auth";
 	return $art;

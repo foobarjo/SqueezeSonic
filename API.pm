@@ -15,7 +15,26 @@ my $cache = Slim::Utils::Cache->new('squeezesonic', 6);
 my $prefs = preferences('plugin.squeezesonic');
 my $log = logger('plugin.squeezesonic');
 
+my @chars = ('A'..'Z', 'a'..'z', 0..9);
+
+sub _salt {
+	return join '', map $chars[rand @chars], 0..8;
+}
+
+# Cover addresses must not change, or LMS and browsers fetch the same picture again
+# and again: their salt is chosen once, and kept
+sub coverAuth {
+	my $salt = $prefs->get('coverSalt');
+	$prefs->set('coverSalt', $salt = _salt()) unless $salt;
+	return _auth($salt);
+}
+
 sub getAuth {
+	return _auth(_salt());
+}
+
+sub _auth {
+	my ($salt) = @_;
 	my $auth;
 	my $user = uri_escape_utf8($prefs->get('username'));
 	my $pass = $prefs->get('password');
@@ -24,8 +43,6 @@ sub getAuth {
 		$auth = "u=$user&p=$pass&v=1.11.0&f=json&c=SqueezeSonic";
 		return $auth;
 	}
-	my @chars = ('A'..'Z', 'a'..'z', 0..9);
-	my $salt = join '', map $chars[rand @chars], 0..8;
         my $token = md5_hex(encode_utf8($pass . $salt));
 	$auth = "u=$user&t=$token&s=$salt&v=1.11.0&f=json&c=SqueezeSonic";
 	return $auth;
