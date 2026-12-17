@@ -82,6 +82,34 @@ sub cacheClear {
 	$cache->clear();
 }
 
+# track from the cache only, undef if it has to be fetched
+sub cachedSong {
+	my ($class, $key) = @_;
+
+	my $track = cacheGet("getSong" . $key);
+	return ref $track eq 'HASH' && $track->{id} ? $track : undef;
+}
+
+# $key is the part of the track URL after "://", i.e. <id>-<bitrate>.<format>
+sub getSong {
+	my ($class, $cb, $key) = @_;
+
+	my $cached = $class->cachedSong($key);
+	return $cb->($cached) if $cached;
+
+	my ($id) = $key =~ m{^(.*)-};
+
+	submitQuery(sub {
+		my $song = shift->{'subsonic-response'}->{song};
+
+		if ($song) {
+			$song->{image} = Plugins::SqueezeSonic::Plugin::_getImage($song->{coverArt});
+			cacheSet("getSong" . $key, $song, $prefs->get('tmusic'));
+		}
+		$cb->($song || {});
+	}, "getSong?id=" . $id);
+}
+
 sub get {
         my ($class, $cb, $command, $id, $timeout, $params) = @_;
 
