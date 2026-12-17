@@ -213,7 +213,7 @@ sub search {
 
         my $query = "search3?query=$search&artistCount=" . $prefs->get('slists') . "&albumCount=" . $prefs->get('slists') . "&songCount=" . $prefs->get('slists');
 
-	Plugins::SqueezeSonic::API->submitQuery(sub {
+	Plugins::SqueezeSonic::API->submitQuery(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{searchResult3}->{song} }, sub {
 		my $results = shift;
 		
 		if (!$results) {
@@ -264,7 +264,7 @@ sub search {
 		$cb->( { 
 			items => $items
 		} );
-	}, $query);
+	}), $query);
 }
 
 sub podcastsList {
@@ -352,7 +352,7 @@ sub _formatPlaylist {
 
 sub playlist {
 	my ($client, $cb, $params, $args) = @_;
-        Plugins::SqueezeSonic::API->get(sub {
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{playlist}->{entry} }, sub {
                         my $playlist = shift;
                         my $tracks = [];
 
@@ -362,7 +362,7 @@ sub playlist {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{playlist_id}));
+        }), 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{playlist_id}));
 }
 
 sub albumList {
@@ -398,6 +398,8 @@ sub albumList {
 sub _formatAlbum {
 	my ($album) = @_;
 
+	_rememberAlbumCover($album);
+
 	my $formated = {
 			name  => $album->{artist} . ($album->{artist} && $album->{name} ? ' - ' : '') . $album->{name},
 			image => $album->{image},
@@ -411,12 +413,70 @@ sub _formatAlbum {
 	return $formated;
 }
 
+# Navidrome gives the songs of an album with disc tags the id of a disc cover. For an album with art the
+# server answers it with the picture of the album, for one without art with its own placeholder (see _getImage).
+# So the cover of the album decides: it is remembered whenever an album is seen (id => cover id, '' for none).
+my %albumCover;
+
+sub _rememberAlbumCover {
+	my ($album) = @_;
+	return unless $album && defined $album->{id} && defined $album->{songCount};
+	%albumCover = () if keys %albumCover > 5000;
+	$albumCover{$album->{id}} = $album->{coverArt} // '';
+}
+
+sub _discCoverAlbum {
+	my ($track) = @_;
+	return ($track->{coverArt} // '') =~ /^dc-(.+):\d+$/ ? $1 : undef;
+}
+
+# the cover id to use for a song. For an album that is not known (its lookup failed) there is none: the
+# unknown album icon is better than a request that may never be answered.
+sub _trackCover {
+	my ($track) = @_;
+	my $albumId = _discCoverAlbum($track);
+	return $track->{coverArt} unless defined $albumId;
+	return $albumCover{$albumId} // '';
+}
+
+# calls back once the album of a song with a disc cover is known (one request, kept like any album)
+sub _withAlbumCover {
+	my ($track, $cb) = @_;
+	my $albumId = _discCoverAlbum($track);
+	return $cb->() if !defined $albumId || defined $albumCover{$albumId};
+
+	Plugins::SqueezeSonic::API->get(sub {
+		_rememberAlbumCover(shift->{'subsonic-response'}->{album});
+		$cb->();
+	}, 'getAlbum', $albumId, $prefs->get('tmusic'), "id=" . uri_escape_utf8($albumId));
+}
+
+# the same for a list of songs, before it is made: calls back once all their albums are known
+sub _withAlbumCovers {
+	my ($songs, $cb) = @_;
+	my %unknown = map { $_ => 1 } grep { defined $_ && !defined $albumCover{$_} } map { _discCoverAlbum($_) } @{ $songs || [] };
+	my $pending = keys %unknown;
+	return $cb->() unless $pending;
+
+	_withAlbumCover({ coverArt => "dc-$_:1" }, sub { $cb->() unless --$pending }) for keys %unknown;
+}
+
+# wraps what is done with a server answer, so that the albums of the songs in it are looked up first
+sub _afterAlbumCovers {
+	my ($songs, $cb) = @_;
+	return sub {
+		my $answer = shift;
+		_withAlbumCovers($songs->($answer), sub { $cb->($answer) });
+	};
+}
+
 sub album {
 	my ($client, $cb, $params, $args) = @_;
         Plugins::SqueezeSonic::API->get(sub {
                         my $album = shift;
                         my $tracks = [];
 
+                        _rememberAlbumCover($album->{'subsonic-response'}->{album});
                         foreach my $track ( @{$album->{'subsonic-response'}->{album}->{song}} ) {
                                 # a song without a picture of its own gets the one of the album. The same for
                                 # a disc cover ("dc-"): Navidrome gives those to songs of albums without any art
@@ -448,7 +508,7 @@ sub _formatTrack {
 sub _cacheTrack {
 	my ($track) = @_;
 
-	$track->{image} = _getImage($track->{coverArt});
+	$track->{image} = _getImage(_trackCover($track));
 
 	my $format = $track->{suffix};
 	if ($prefs->get('transcodeFormat') eq 'auto') {
@@ -575,9 +635,9 @@ sub _playRadio {
 sub startRadioGenre {
         my ($client, $cb, $params, $args) = @_;
 	
-        Plugins::SqueezeSonic::API->get(sub {
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{songsByGenre}->{song} }, sub {
                 _playRadio($client, $cb, shift, 'songsByGenre');
-        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
+        }),'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artist {
@@ -643,9 +703,9 @@ sub startRadioArtist {
 
         my $id = $args->{artistId};
 
-        Plugins::SqueezeSonic::API->get(sub {
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{similarSongs2}->{song} }, sub {
                 _playRadio($client, $cb, shift, 'similarSongs2');
-        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
+        }),'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artistBio {
@@ -699,9 +759,9 @@ sub _getImage {
 	# some servers have no cover art for an item: Lyrion's own "unknown album" picture
 	return 'html/images/cover.png' unless defined $imageId && length $imageId;
 
-	# Disc covers are not asked for: for an album without art, Navidrome answers with its own picture, as
-	# WebP, and Lyrion's image proxy never finishes with it (the thumbnail stays blank and the request times out).
-	# Inside an album the picture of the album is used instead.
+	# A disc cover ("dc-") is not asked for as such: for an album without art, Navidrome answers with its own
+	# picture, as WebP, and Lyrion's image proxy never finishes with it (the thumbnail stays blank and the
+	# request times out). Songs go through _trackCover, which replaces it with the cover of the album.
 	return 'html/images/cover.png' if $imageId =~ /^dc-/;
 	my $auth = Plugins::SqueezeSonic::API::coverAuth();
 
