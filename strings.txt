@@ -104,6 +104,10 @@ PLUGIN_SQUEEZESONIC_REFRESH
 	EN	Refresh lists
 	FR	Rafraichir les listes
 
+PLUGIN_SQUEEZESONIC_REFRESHED
+	EN	Lists refreshed
+	FR	Listes rafraichies
+
 PLUGIN_SQUEEZESONIC_PREFS_AUTH_TYPE
 	EN	Authentication Type
 	FR	Type d'authentification
