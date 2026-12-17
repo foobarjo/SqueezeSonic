@@ -546,19 +546,33 @@ sub genre {
         });
 }
 
+# Starts a radio from the server's answer. When the server fails, or has no songs, the queue is left alone
+# (playing an empty list would clear it) and the page says why.
+sub _playRadio {
+	my ($client, $cb, $radio, $key) = @_;
+
+	my $answer = $radio->{'subsonic-response'} || {};
+	if (($answer->{status} || '') ne 'ok') {
+		my $message = $answer->{error}->{message} || $radio->{error};
+		return $cb->({ items => [{
+			name => join(' - ', grep { $_ } cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_FAILED'), $message),
+			type => 'textarea',
+		}] });
+	}
+
+	my @songs = @{ $answer->{$key}->{song} || [] };
+	return $cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_EMPTY'), type => 'text' }] }) unless @songs;
+
+	my $tracks = [ map { _cacheTrack($_)->{play} } @songs ];
+	$client->execute( ["playlist", "playtracks", "listref", $tracks] );
+	$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_STARTRADIO'), type => 'text' }] });
+}
+
 sub startRadioGenre {
         my ($client, $cb, $params, $args) = @_;
 	
         Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{songsByGenre}->{song}} ) {
-			$track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-		$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_STARTRADIO'), type => 'text' }] });
+                _playRadio($client, $cb, shift, 'songsByGenre');
         },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
@@ -626,15 +640,7 @@ sub startRadioArtist {
         my $id = $args->{artistId};
 
         Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{similarSongs2}->{song}} ) {
-                        $track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-		$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_STARTRADIO'), type => 'text' }] });
+                _playRadio($client, $cb, shift, 'similarSongs2');
         },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
 }
 
