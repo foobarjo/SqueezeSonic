@@ -1,6 +1,7 @@
 package Plugins::SqueezeSonic::ProtocolHandler;
 
 use strict;
+use URI::Escape qw(uri_escape_utf8);
 use Scalar::Util qw(blessed);
 
 use Slim::Utils::Log;
@@ -146,7 +147,7 @@ sub getNextTrack {
 		} else {
 			$br = $track->{bitRate}*1000;
 		}
-		$stream = $prefs->get('suburl') . "/rest/stream?id=" . $tid . "&" . $transcode . "&" . $auth;
+		$stream = $prefs->get('suburl') . "/rest/stream?id=" . uri_escape_utf8($tid) . "&" . $transcode . "&" . $auth;
 
 		$song->pluginData($format);
 		$song->streamUrl($stream);
