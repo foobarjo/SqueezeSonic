@@ -696,6 +696,10 @@ sub cleanup {
 	my ($client, $cb) = @_;
 
 	Plugins::SqueezeSonic::API->cacheClear;
-	$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_REFRESH'), type => 'text' }] });
+	# the transparent image replaces the big refresh icon, which the web interface would show on top
+	$cb->({
+		image => 'html/images/spacer.gif',
+		items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_REFRESHED'), type => 'text' }],
+	});
 }
 1;
