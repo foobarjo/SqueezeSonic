@@ -6,7 +6,6 @@ use URI::Escape qw(uri_escape_utf8);
 use JSON::XS::VersionOneAndTwo;
 use Digest::MD5 qw(md5_hex);
 use Encode qw(encode_utf8);
-use URI::Escape qw(uri_escape_utf8);
 
 use Slim::Utils::Cache;
 use Slim::Utils::Log;
