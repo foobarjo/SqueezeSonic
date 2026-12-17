@@ -418,6 +418,10 @@ sub album {
                         my $tracks = [];
 
                         foreach my $track ( @{$album->{'subsonic-response'}->{album}->{song}} ) {
+                                # a song without a picture of its own gets the one of the album. The same for
+                                # a disc cover ("dc-"): Navidrome gives those to songs of albums without any art
+                                $track->{coverArt} = $album->{'subsonic-response'}->{album}->{coverArt}
+                                        if !$track->{coverArt} || $track->{coverArt} =~ /^dc-/;
                                 push @$tracks, _formatTrack(_cacheTrack($track));
                         }
                         $cb->({
@@ -696,8 +700,13 @@ sub artistAlbums {
 
 sub _getImage {
 	my ($imageId)= @_;
-	# some servers have no cover art for an item
-	return undef unless defined $imageId && length $imageId;
+	# some servers have no cover art for an item: Lyrion's own "unknown album" picture
+	return 'html/images/cover.png' unless defined $imageId && length $imageId;
+
+	# Disc covers are not asked for: for an album without art, Navidrome answers with its own picture, as
+	# WebP, and Lyrion's image proxy never finishes with it (the thumbnail stays blank and the request times out).
+	# Inside an album the picture of the album is used instead.
+	return 'html/images/cover.png' if $imageId =~ /^dc-/;
 	my $auth = Plugins::SqueezeSonic::API::coverAuth();
 
 	my $art = $prefs->get('suburl') . "/rest/getCoverArt?id=" . uri_escape_utf8($imageId) . "&size=" . $prefs->get('asize') . "&$auth";
