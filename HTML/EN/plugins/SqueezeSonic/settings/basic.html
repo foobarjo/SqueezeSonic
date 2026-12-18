@@ -1,7 +1,15 @@
 [% PROCESS settings/header.html %]
 	[% WRAPPER settingSection %]
+		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_AUTH_TYPE" desc="Preferred auth type, token hides the password but it is not implemented by all subsonic servers. API key needs no username or password, and is not implemented by all subsonic servers either." %]
+			<select name="auth" id="auth">
+                        	<option [% prefs.auth == "token" ? "selected" : "" %] value="token" >token</option>
+                        	<option [% prefs.auth == "password" ? "selected" : "" %] value="password" >password</option>
+                        	<option [% prefs.auth == "apikey" ? "selected" : "" %] value="apikey" >API key</option>
+                        </select>
+		[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_USER" desc="Username" %]<input type="text" class="stdedit" name="username" id="username" value="[% prefs.username %]" size="20" />[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_PASSWORD" desc="Password" %]<input type="password" class="stdedit" name="password" id="password" value="[% prefs.password %]" size="20" />[% END %]
+		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_APIKEY" desc="Only for the authentication type API key, which needs no username or password. It is not implemented by all subsonic servers (OpenSubsonic ones only)" %]<input type="password" class="stdedit" name="apikey" id="apikey" value="[% prefs.apikey %]" size="40" />[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_SUBURL" desc="Full Subsonic server URL | https://foobarjo.org:4343" %]<input type="text" class="stdedit" name="suburl" id="suburl" value="[% prefs.suburl %]" size="50" />[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_LISTS_SIZE" desc="Number of elements present in lists and returned by searches" %]<input type="text" class="stdedit" name="slists" id="slists" value="[% prefs.slists %]" size="5" />[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_TIMEOUT_LISTS" desc="Timeout of genrated list in seconds" %]<input type="text" class="stdedit" name="tlists" id="tlists" value="[% prefs.tlists %]" size="5" />[% END %]
@@ -31,12 +39,6 @@
                         	<option [% prefs.asize == "600" ? "selected" : "" %] value="600" >600</option>
                         	<option [% prefs.asize == "300" ? "selected" : "" %] value="300" >300</option>
                         	<option [% prefs.asize == "150" ? "selected" : "" %] value="150" >150</option>
-                        </select>
-		[% END %]
-		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_AUTH_TYPE" desc="Preferred auth type, token hides the password but it is not implemented by all subsonic servers." %]
-			<select name="auth" id="auth">
-                        	<option [% prefs.auth == "token" ? "selected" : "" %] value="token" >token</option>
-                        	<option [% prefs.auth == "password" ? "selected" : "" %] value="password" >password</option>
                         </select>
 		[% END %]
 	[% END %]

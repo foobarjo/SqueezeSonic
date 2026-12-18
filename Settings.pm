@@ -31,13 +31,15 @@ sub prefs {
 sub handler {
 	my ($class, $client, $params) = @_;
 
-	if ($params->{'saveSettings'} && $params->{'username'} && $params->{'suburl'}) {
-		if ($params->{'username'}) {
-			$prefs->set('username', $params->{'username'});
+	if ($params->{'saveSettings'} && $params->{'suburl'}) {
+		# an emptied field is to be forgotten; stars stand for the value we have
+		for my $name (qw(username password apikey)) {
+			next unless defined $params->{$name} && $params->{$name} ne "**********";
+			$prefs->set($name, $params->{$name});
 		}
-
-		if ($params->{'password'} && ($params->{'password'} ne "**********")) {
-			$prefs->set('password', $params->{'password'});
+		# a new key and no username can only mean logging in with the key
+		if ($params->{'apikey'} && $params->{'apikey'} ne "**********" && !$params->{'username'}) {
+			$params->{'auth'} = 'apikey';
 		}
 
 		if ($params->{'suburl'}) {
@@ -71,7 +73,8 @@ sub handler {
 	}
 
 	$params->{'prefs'}->{'username'} = $prefs->get('username');
-	$params->{'prefs'}->{'password'} = "**********";
+	$params->{'prefs'}->{'password'} = $prefs->get('password') ? "**********" : '';
+	$params->{'prefs'}->{'apikey'} = $prefs->get('apikey') ? "**********" : '';
 	$params->{'prefs'}->{'suburl'} = $prefs->get('suburl');
 	$params->{'prefs'}->{'slists'} = $prefs->get('slists') || '200';
 	$params->{'prefs'}->{'tlists'} = $prefs->get('tlists') || '600';

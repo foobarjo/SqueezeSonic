@@ -35,6 +35,12 @@ sub getAuth {
 
 sub _auth {
 	my ($salt) = @_;
+
+	# an API key stands on its own: servers refuse it when a username comes with it
+	if ( $prefs->get('auth') eq "apikey" ) {
+		return "apiKey=" . uri_escape_utf8($prefs->get('apikey')) . "&v=1.11.0&f=json&c=SqueezeSonic";
+	}
+
 	my $auth;
 	my $user = uri_escape_utf8($prefs->get('username'));
 	my $pass = $prefs->get('password');
