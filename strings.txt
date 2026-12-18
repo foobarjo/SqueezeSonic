@@ -123,3 +123,7 @@ PLUGIN_SQUEEZESONIC_REFRESHED
 PLUGIN_SQUEEZESONIC_PREFS_AUTH_TYPE
 	EN	Authentication Type
 	FR	Type d'authentification
+
+PLUGIN_SQUEEZESONIC_PREFS_TRACK_NUMBER
+	EN	Show track numbers
+	FR	Afficher les numéros de piste

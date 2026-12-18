@@ -117,6 +117,9 @@ sub getMetadataFor {
 		bitrate  => $bitrate || '',
 	};
 
+	# whether it is displayed depends on the skin and its title format
+	$meta->{tracknum} = $track->{track} if $prefs->get('showTrackNumber') && $track->{track};
+
 	$meta->{bitrate} = sprintf("%.0f" . Slim::Utils::Strings::string('KBPS'), $meta->{bitrate});
 	return $meta;
 }

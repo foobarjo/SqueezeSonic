@@ -508,6 +508,11 @@ sub _formatTrack {
                 	on_select => 'play',
                 	playall   => 1,
         };
+	if ($prefs->get('showTrackNumber') && $track->{track}) {
+		# saved favorites keep the name without the number
+		$formated->{favorites_title} = $formated->{name};
+		$formated->{$_} = "$track->{track}. $formated->{$_}" for qw(name line1);
+	}
 	return $formated;
 }
 
