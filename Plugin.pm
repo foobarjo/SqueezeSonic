@@ -68,7 +68,11 @@ sub handleFeed {
 
 	my $items;
 
-	if ($prefs->get('username') && $prefs->get('password') && $prefs->get('suburl') && $prefs->get('asize')) {
+	my $credentials = ($prefs->get('auth') || '') eq 'apikey'
+		? $prefs->get('apikey')
+		: $prefs->get('username') && $prefs->get('password');
+
+	if ($credentials && $prefs->get('suburl') && $prefs->get('asize')) {
 		Plugins::SqueezeSonic::API->submitQuery(sub {
 			my $ping = shift;
 			my $status = $ping->{'subsonic-response'}->{status};
@@ -124,7 +128,9 @@ sub handleFeed {
 				};
 			} else {
 				push @$items, {
-						name => cstring($client, 'PLUGIN_SQUEEZESONIC_SOMETHING_WRONG'),
+						# add what the server says, e.g. that it refuses the API key
+						name => join(' - ', grep { $_ } cstring($client, 'PLUGIN_SQUEEZESONIC_SOMETHING_WRONG'),
+							$ping->{'subsonic-response'}->{error}->{message}),
 						type => 'textarea',
 				};
 			}
