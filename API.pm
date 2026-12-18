@@ -1,6 +1,7 @@
 package Plugins::SqueezeSonic::API;
 
 use strict;
+use URI::Escape qw(uri_escape_utf8);
 
 use JSON::XS::VersionOneAndTwo;
 use Digest::MD5 qw(md5_hex);
@@ -80,6 +81,34 @@ sub cacheRemove {
 sub cacheClear {
 	my ($class, $id) = @_;
 	$cache->clear();
+}
+
+# track from the cache only, undef if it has to be fetched
+sub cachedSong {
+	my ($class, $key) = @_;
+
+	my $track = cacheGet("getSong" . $key);
+	return ref $track eq 'HASH' && $track->{id} ? $track : undef;
+}
+
+# $key is the part of the track URL after "://", i.e. <id>-<bitrate>.<format>
+sub getSong {
+	my ($class, $cb, $key) = @_;
+
+	my $cached = $class->cachedSong($key);
+	return $cb->($cached) if $cached;
+
+	my ($id) = $key =~ m{^(.*)-};
+
+	submitQuery(sub {
+		my $song = shift->{'subsonic-response'}->{song};
+
+		if ($song) {
+			$song->{image} = Plugins::SqueezeSonic::Plugin::_getImage($song->{coverArt});
+			cacheSet("getSong" . $key, $song, $prefs->get('tmusic'));
+		}
+		$cb->($song || {});
+	}, "getSong?id=" . uri_escape_utf8($id));
 }
 
 sub get {

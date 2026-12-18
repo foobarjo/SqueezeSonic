@@ -20,7 +20,7 @@ sub scanUrl {
 sub getFormatForURL {
 	my ($class, $url) = @_;
 	
-	my ($format) = $url =~ m{\.(.+?)$};
+	my ($format) = $url =~ m{\.([^.]+)$};
 
 	if ($format =~ /^flac$/) {
 		$format =~ s/flac/flc/;
@@ -55,7 +55,7 @@ sub parseDirectHeaders {
                         $duration = $1;
                 }
 	}
-	my $bitrate = int($length/$duration*8) if $duration > 0;
+	my $bitrate = ($duration && $length) ? int($length/$duration*8) : undef;
 
 	if ($client) {
 		$client->currentPlaylistUpdateTime( Time::HiRes::time() );
@@ -64,63 +64,85 @@ sub parseDirectHeaders {
 	return (undef, $bitrate, 0, undef, $type, $length, undef);
 }
 
+# keys being fetched, or that failed in the last minute
+my %pending;
+
 sub getMetadataFor {
 	my ( $class, $client, $url ) = @_;
 
-	my ($id) = $url =~ m{^sonics?://(.+?)$};
-	Plugins::SqueezeSonic::API->get(sub {
-		my $track = shift;
-		my $bitrate;
-		
-		my ($format) = $url =~ m{\.(.+?)$};
+	my ($id) = $url =~ m{^sonics?://(.+)$};
+	my $track = Plugins::SqueezeSonic::API->cachedSong($id);
 
-		my ($bitrate) = ($url =~ m{-(.*)\.});
-		if ($bitrate eq "raw") {
-			$bitrate = $track->{bitRate};
+	# LMS needs an answer now: fetch in the background and tell it when done
+	if (!$track) {
+		if (!$pending{$id} || $pending{$id} < time()) {
+			$pending{$id} = time() + 60;
+			Plugins::SqueezeSonic::API->getSong(sub {
+				return unless shift->{id};
+				delete $pending{$id};
+				if ($client) {
+					$client->currentPlaylistUpdateTime( Time::HiRes::time() );
+					Slim::Control::Request::notifyFromArray( $client, [ 'newmetadata' ] );
+				}
+			}, $id);
 		}
-		my $meta = {
-                	title    => $track->{title} || $track->{id},
-                	album    => $track->{album} || '',
-                	albumId  => $track->{albumId} || '',
-                	artist   => $track->{artist} || '',
-                	artistId => $track->{artistId} || '',
-                	cover    => $track->{image} || '',
-                	duration => $track->{duration} || 0,
-                	year     => $track->{year} || 0,
-			type	 => $format || '',
-			bitrate  => $bitrate || '',
-        	};
+		return {};
+	}
 
-		$meta->{bitrate} = sprintf("%.0f" . Slim::Utils::Strings::string('KBPS'), $meta->{bitrate});
-		return $meta;
-	},'getSong',$id,$prefs->get('tmusic'),"id=" . $id);
+	my ($format) = $url =~ m{\.([^.]+)$};
+	my ($bitrate) = $url =~ m{-([^-.]+)\.[^.]+$};
+	if ($bitrate eq "raw") {
+		$bitrate = $track->{bitRate};
+	}
+	my $meta = {
+		title    => $track->{title} || $track->{id},
+		album    => $track->{album} || '',
+		albumId  => $track->{albumId} || '',
+		artist   => $track->{artist} || '',
+		artistId => $track->{artistId} || '',
+		cover    => $track->{image} || '',
+		duration => $track->{duration} || 0,
+		year     => $track->{year} || 0,
+		type     => $format || '',
+		bitrate  => $bitrate || '',
+	};
+
+	$meta->{bitrate} = sprintf("%.0f" . Slim::Utils::Strings::string('KBPS'), $meta->{bitrate});
+	return $meta;
 }
 
 sub getNextTrack {
 	my ($class, $song, $successCb, $errorCb) = @_;
 	
 	my $url = $song->currentTrack()->url;
-	my ($id) = $url =~ m{^sonics?://(.+?)$};
-	my ($tid) = $url =~ m{^sonics?://(.*)-};;
-	Plugins::SqueezeSonic::API->get(sub {
+	my ($id) = $url =~ m{^sonics?://(.+)$};
+	my ($tid) = $url =~ m{^sonics?://(.+)-[^-.]+\.[^.]+$};
+	Plugins::SqueezeSonic::API->getSong(sub {
 		my $track = shift;
 		my $br;
 		my $stream;
 
+		# the server does not know this song, or could not be reached
+		return $errorCb->('Failed to get next track', 'SqueezeSonic') unless $track->{suffix};
+
 		my $auth=Plugins::SqueezeSonic::API->getAuth();
 
-		my ($format) = $url =~ m{\.(.+?)$};
-		my ($bitrate) = ($url =~ m{-(.*)\.});
+		my ($format) = $url =~ m{\.([^.]+)$};
+		my ($bitrate) = $url =~ m{-([^-.]+)\.[^.]+$};
 
 		$tid = $track->{streamId} if $track->{type} eq 'podcast';
 
-		if ($format eq $track->{suffix}) {
-			$format = "raw";
+		my $subsonic_format = $format;
+		$subsonic_format =~ s/^flc$/flac/;
+
+		# "raw" sends the original file, whatever the bitrate limit says
+		if ($subsonic_format eq $track->{suffix} && ($bitrate eq "raw" || $track->{bitRate} <= $bitrate)) {
+			$subsonic_format = "raw";
 		}
-		my $transcode = "format=" . $format;
+		my $transcode = "format=" . $subsonic_format;
 		if ($bitrate ne "raw") {
 			$transcode = $transcode . "&estimateContentLength=true&maxBitRate=" . $bitrate;
-			$br = $bitrate*1000;
+			$br = ($subsonic_format eq "raw" ? $track->{bitRate} : $bitrate)*1000;
 		} else {
 			$br = $track->{bitRate}*1000;
 		}
@@ -131,9 +153,7 @@ sub getNextTrack {
 		$song->duration($track->{duration});
 		$song->bitrate($br);
 		$successCb->();
-		return;
-		$errorCb->('Failed to get next track', 'SqueezeSonic');
-	},'getSong',$id,$prefs->get('tmusic'),"id=" . $id);
+	}, $id);
 }
 
 sub audioScrobblerSource {
