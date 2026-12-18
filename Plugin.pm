@@ -299,7 +299,7 @@ sub podcast {
 				items => $episodes
 			});
 
-        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . $args->{podcast_id} . "&includeEpisodes=true");
+        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{podcast_id}) . "&includeEpisodes=true");
 }
 
 sub playlistsList {
@@ -346,7 +346,7 @@ sub playlist {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . $args->{playlist_id});
+        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{playlist_id}));
 }
 
 sub albumList {
@@ -357,7 +357,7 @@ sub albumList {
 
 	if ($args->{mode} eq "byGenre") {
         	$id = $args->{genre};
-               	$pa = "type=byGenre&genre=" . $args->{genre} . "&size=" . $prefs->get('slists');
+               	$pa = "type=byGenre&genre=" . uri_escape_utf8($args->{genre}) . "&size=" . $prefs->get('slists');
 		$img = 'html/images/albums.png';
         } else { 
 	        $id = $args->{mode};
@@ -407,7 +407,7 @@ sub album {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . $args->{album_id});
+        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{album_id}));
 }
 
 sub _formatTrack {
@@ -542,7 +542,7 @@ sub startRadioGenre {
                         push @$tracks, $track->{play};
                 }
 		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . $args->{genre} . "&count=" . $prefs->get('slists'));
+        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artist {
@@ -586,7 +586,7 @@ sub artist {
 		$cb->( {
 			items => $items
 		} );
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub _formatArtist {
@@ -617,7 +617,7 @@ sub startRadioArtist {
                         push @$tracks, $track->{play};
                 }
 		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId} . "&count=" . $prefs->get('slists'));
+        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artistBio {
@@ -644,7 +644,7 @@ sub artistBio {
 		$cb->({
                         items => $items
                 });
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub artistAlbums {
@@ -663,7 +663,7 @@ sub artistAlbums {
                 $cb->({
                         items => $albums
                 });
-	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId});               
+	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}));               
 }
 
 sub _getImage {
