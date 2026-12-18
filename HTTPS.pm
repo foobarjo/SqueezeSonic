@@ -26,6 +26,16 @@ sub new {
         return $sock;
 }
 
+# Lyrion asks every remote stream for in-stream ICY titles ("Icy-MetaData: 1"). Here the titles
+# come from the API, and Airsonic-Advanced gets stuck on streams asked with that header.
+sub requestString {
+	my $self    = shift;
+	my $request = $self->SUPER::requestString(@_);
+
+	$request =~ s/^(Icy-MetaData:\s*)1/${1}0/mi;
+	return $request;
+}
+
 sub canDirectStreamSong {
 	return 0;
 }

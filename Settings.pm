@@ -31,13 +31,15 @@ sub prefs {
 sub handler {
 	my ($class, $client, $params) = @_;
 
-	if ($params->{'saveSettings'} && $params->{'username'} && $params->{'suburl'}) {
-		if ($params->{'username'}) {
-			$prefs->set('username', $params->{'username'});
+	if ($params->{'saveSettings'} && $params->{'suburl'}) {
+		# an emptied field is to be forgotten; stars stand for the value we have
+		for my $name (qw(username password apikey)) {
+			next unless defined $params->{$name} && $params->{$name} ne "**********";
+			$prefs->set($name, $params->{$name});
 		}
-
-		if ($params->{'password'} && ($params->{'password'} ne "**********")) {
-			$prefs->set('password', $params->{'password'});
+		# a new key and no username can only mean logging in with the key
+		if ($params->{'apikey'} && $params->{'apikey'} ne "**********" && !$params->{'username'}) {
+			$params->{'auth'} = 'apikey';
 		}
 
 		if ($params->{'suburl'}) {
@@ -68,16 +70,22 @@ sub handler {
  		if ($params->{'auth'}) {
 			$prefs->set('auth', $params->{'auth'});
 		}
+		# an unchecked box is not submitted
+		$prefs->set('showTrackNumber', $params->{'showTrackNumber'} ? 1 : 0);
+		$prefs->set('showAlbumYear', $params->{'showAlbumYear'} ? 1 : 0);
 	}
 
 	$params->{'prefs'}->{'username'} = $prefs->get('username');
-	$params->{'prefs'}->{'password'} = "**********";
+	$params->{'prefs'}->{'password'} = $prefs->get('password') ? "**********" : '';
+	$params->{'prefs'}->{'apikey'} = $prefs->get('apikey') ? "**********" : '';
 	$params->{'prefs'}->{'suburl'} = $prefs->get('suburl');
 	$params->{'prefs'}->{'slists'} = $prefs->get('slists') || '200';
 	$params->{'prefs'}->{'tlists'} = $prefs->get('tlists') || '600';
 	$params->{'prefs'}->{'tmusic'} = $prefs->get('tmusic') || '3600';
 	$params->{'prefs'}->{'transcodeBitrate'} = $prefs->get('transcodeBitrate') || 'raw';
 	$params->{'prefs'}->{'transcodeFormat'} = $prefs->get('transcodeFormat') || 'raw';
+	$params->{'prefs'}->{'showTrackNumber'} = $prefs->get('showTrackNumber');
+	$params->{'prefs'}->{'showAlbumYear'} = $prefs->get('showAlbumYear');
 	$params->{'prefs'}->{'asize'} = $prefs->get('asize') || '800';
 	$params->{'prefs'}->{'auth'} = $prefs->get('auth') || 'token';
 
