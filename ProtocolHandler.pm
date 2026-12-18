@@ -1,6 +1,7 @@
 package Plugins::SqueezeSonic::ProtocolHandler;
 
 use strict;
+use URI::Escape qw(uri_escape_utf8);
 use Scalar::Util qw(blessed);
 
 use Slim::Utils::Log;
@@ -55,7 +56,7 @@ sub parseDirectHeaders {
                         $duration = $1;
                 }
 	}
-	my $bitrate = int($length/$duration*8) if $duration > 0;
+	my $bitrate = ($duration && $length) ? int($length/$duration*8) : undef;
 
 	if ($client) {
 		$client->currentPlaylistUpdateTime( Time::HiRes::time() );
@@ -114,17 +115,20 @@ sub getNextTrack {
 
 		$tid = $track->{streamId} if $track->{type} eq 'podcast';
 
-		if ($format eq $track->{suffix}) {
-			$format = "raw";
+		my $subsonic_format = $format;
+		$subsonic_format =~ s/^flc$/flac/;
+
+		if ($subsonic_format eq $track->{suffix}) {
+			$subsonic_format = "raw";
 		}
-		my $transcode = "format=" . $format;
+		my $transcode = "format=" . $subsonic_format;
 		if ($bitrate ne "raw") {
 			$transcode = $transcode . "&estimateContentLength=true&maxBitRate=" . $bitrate;
 			$br = $bitrate*1000;
 		} else {
 			$br = $track->{bitRate}*1000;
 		}
-		$stream = $prefs->get('suburl') . "/rest/stream?id=" . $tid . "&" . $transcode . "&" . $auth;
+		$stream = $prefs->get('suburl') . "/rest/stream?id=" . uri_escape_utf8($tid) . "&" . $transcode . "&" . $auth;
 
 		$song->pluginData($format);
 		$song->streamUrl($stream);

@@ -47,7 +47,7 @@ sub initPlugin {
 	) );
 
 	Slim::Menu::GlobalSearch->registerInfoProvider( squeezesonic => (
-		func => \&search,
+		func => \&globalSearch,
 	) );
 	
 	$class->SUPER::initPlugin(
@@ -148,6 +148,9 @@ sub handleFeed {
 sub songPlus {
 	my ( $client, $url, $track, $remoteMeta, $tags ) = @_;
 
+	# nothing to offer for local files or other services
+	return unless $url =~ m{^sonics?://};
+
 	my $items;
 	
 	if ($remoteMeta->{artistId}){
@@ -186,6 +189,19 @@ sub songPlus {
         }];
 	return $info;
 
+}
+
+# entry in the global search results: Lyrion wants an item back, not a callback
+sub globalSearch {
+	my ($client, $tags) = @_;
+
+	return unless $tags->{search} && $prefs->get('suburl');
+
+	return {
+		name => cstring($client, 'PLUGIN_SQUEEZESONIC'),
+		url  => \&search,
+		passthrough => [{ q => $tags->{search} }],
+	};
 }
 
 sub search {
@@ -299,7 +315,7 @@ sub podcast {
 				items => $episodes
 			});
 
-        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . $args->{podcast_id} . "&includeEpisodes=true");
+        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{podcast_id}) . "&includeEpisodes=true");
 }
 
 sub playlistsList {
@@ -323,7 +339,7 @@ sub _formatPlaylist {
 	my ($playlist) = @_;
 
 	my $formated = {
-			name  => $playlist->{name} . ($playlist->{comment} ? ' - ' : ''),
+			name  => $playlist->{name} . ($playlist->{comment} ? " - $playlist->{comment}" : ''),
 			image => $playlist->{image},
 			type  => 'playlist',
 			url   => \&playlist,
@@ -346,7 +362,7 @@ sub playlist {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . $args->{playlist_id});
+        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{playlist_id}));
 }
 
 sub albumList {
@@ -357,7 +373,7 @@ sub albumList {
 
 	if ($args->{mode} eq "byGenre") {
         	$id = $args->{genre};
-               	$pa = "type=byGenre&genre=" . $args->{genre} . "&size=" . $prefs->get('slists');
+               	$pa = "type=byGenre&genre=" . uri_escape_utf8($args->{genre}) . "&size=" . $prefs->get('slists');
 		$img = 'html/images/albums.png';
         } else { 
 	        $id = $args->{mode};
@@ -407,7 +423,7 @@ sub album {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . $args->{album_id});
+        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{album_id}));
 }
 
 sub _formatTrack {
@@ -530,19 +546,34 @@ sub genre {
         });
 }
 
+# Starts a radio from the server's answer. When the server fails, or has no songs, the queue is left alone
+# (playing an empty list would clear it) and the page says why.
+sub _playRadio {
+	my ($client, $cb, $radio, $key) = @_;
+
+	my $answer = $radio->{'subsonic-response'} || {};
+	if (($answer->{status} || '') ne 'ok') {
+		my $message = $answer->{error}->{message} || $radio->{error};
+		return $cb->({ items => [{
+			name => join(' - ', grep { $_ } cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_FAILED'), $message),
+			type => 'textarea',
+		}] });
+	}
+
+	my @songs = @{ $answer->{$key}->{song} || [] };
+	return $cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_EMPTY'), type => 'text' }] }) unless @songs;
+
+	my $tracks = [ map { _cacheTrack($_)->{play} } @songs ];
+	$client->execute( ["playlist", "playtracks", "listref", $tracks] );
+	$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_STARTRADIO'), type => 'text' }] });
+}
+
 sub startRadioGenre {
         my ($client, $cb, $params, $args) = @_;
 	
         Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{songsByGenre}->{song}} ) {
-			$track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . $args->{genre} . "&count=" . $prefs->get('slists'));
+                _playRadio($client, $cb, shift, 'songsByGenre');
+        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artist {
@@ -586,7 +617,7 @@ sub artist {
 		$cb->( {
 			items => $items
 		} );
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub _formatArtist {
@@ -609,15 +640,8 @@ sub startRadioArtist {
         my $id = $args->{artistId};
 
         Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{similarSongs2}->{song}} ) {
-                        $track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId} . "&count=" . $prefs->get('slists'));
+                _playRadio($client, $cb, shift, 'similarSongs2');
+        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artistBio {
@@ -644,7 +668,7 @@ sub artistBio {
 		$cb->({
                         items => $items
                 });
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub artistAlbums {
@@ -663,7 +687,7 @@ sub artistAlbums {
                 $cb->({
                         items => $albums
                 });
-	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId});               
+	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}));               
 }
 
 sub _getImage {
@@ -675,6 +699,13 @@ sub _getImage {
 }
 
 sub cleanup {
+	my ($client, $cb) = @_;
+
 	Plugins::SqueezeSonic::API->cacheClear;
+	# the transparent image replaces the big refresh icon, which the web interface would show on top
+	$cb->({
+		image => 'html/images/spacer.gif',
+		items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_REFRESHED'), type => 'text' }],
+	});
 }
 1;
