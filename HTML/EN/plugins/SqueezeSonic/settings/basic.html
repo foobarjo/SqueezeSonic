@@ -43,5 +43,7 @@
 		[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_TRACK_NUMBER" desc="Show the track number on the left of track names" %]<input type="checkbox" name="showTrackNumber" id="showTrackNumber" value="1" [% prefs.showTrackNumber ? "checked" : "" %] />[% END %]
 		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_PREFS_ALBUM_YEAR" desc="Show the year after album names in the menus" %]<input type="checkbox" name="showAlbumYear" id="showAlbumYear" value="1" [% prefs.showAlbumYear ? "checked" : "" %] />[% END %]
+		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_ALBUMS_BY_ARTIST" desc="Show this menu" %]<input type="checkbox" name="albumsByArtist" id="albumsByArtist" value="1" [% prefs.albumsByArtist ? "checked" : "" %] />[% END %]
+		[% WRAPPER settingGroup title="PLUGIN_SQUEEZESONIC_ALBUMS_BY_NAME" desc="Show this menu" %]<input type="checkbox" name="albumsByName" id="albumsByName" value="1" [% prefs.albumsByName ? "checked" : "" %] />[% END %]
 	[% END %]
 [% PROCESS settings/footer.html %]

@@ -76,6 +76,14 @@ PLUGIN_SQUEEZESONIC_RECENTLY_ADDED
 	EN	Recent Albums
 	FR	Albums récents
 
+PLUGIN_SQUEEZESONIC_ALBUMS_BY_ARTIST
+	EN	Albums (by Artist)
+	FR	Albums (par Artiste)
+
+PLUGIN_SQUEEZESONIC_ALBUMS_BY_NAME
+	EN	Albums (by Name)
+	FR	Albums (par Nom)
+
 PLUGIN_SQUEEZESONIC_GENRES
 	EN	Genres
 	FR	Genres
