@@ -47,7 +47,7 @@ sub initPlugin {
 	) );
 
 	Slim::Menu::GlobalSearch->registerInfoProvider( squeezesonic => (
-		func => \&search,
+		func => \&globalSearch,
 	) );
 	
 	$class->SUPER::initPlugin(
@@ -68,7 +68,11 @@ sub handleFeed {
 
 	my $items;
 
-	if ($prefs->get('username') && $prefs->get('password') && $prefs->get('suburl') && $prefs->get('asize')) {
+	my $credentials = ($prefs->get('auth') || '') eq 'apikey'
+		? $prefs->get('apikey')
+		: $prefs->get('username') && $prefs->get('password');
+
+	if ($credentials && $prefs->get('suburl') && $prefs->get('asize')) {
 		Plugins::SqueezeSonic::API->submitQuery(sub {
 			my $ping = shift;
 			my $status = $ping->{'subsonic-response'}->{status};
@@ -124,7 +128,9 @@ sub handleFeed {
 				};
 			} else {
 				push @$items, {
-						name => cstring($client, 'PLUGIN_SQUEEZESONIC_SOMETHING_WRONG'),
+						# add what the server says, e.g. that it refuses the API key
+						name => join(' - ', grep { $_ } cstring($client, 'PLUGIN_SQUEEZESONIC_SOMETHING_WRONG'),
+							$ping->{'subsonic-response'}->{error}->{message}),
 						type => 'textarea',
 				};
 			}
@@ -147,6 +153,9 @@ sub handleFeed {
 
 sub songPlus {
 	my ( $client, $url, $track, $remoteMeta, $tags ) = @_;
+
+	# nothing to offer for local files or other services
+	return unless $url =~ m{^sonics?://};
 
 	my $items;
 	
@@ -188,6 +197,19 @@ sub songPlus {
 
 }
 
+# entry in the global search results: Lyrion wants an item back, not a callback
+sub globalSearch {
+	my ($client, $tags) = @_;
+
+	return unless $tags->{search} && $prefs->get('suburl');
+
+	return {
+		name => cstring($client, 'PLUGIN_SQUEEZESONIC'),
+		url  => \&search,
+		passthrough => [{ q => $tags->{search} }],
+	};
+}
+
 sub search {
 	my ($client, $cb, $params, $args) = @_;
 	
@@ -197,7 +219,7 @@ sub search {
 
         my $query = "search3?query=$search&artistCount=" . $prefs->get('slists') . "&albumCount=" . $prefs->get('slists') . "&songCount=" . $prefs->get('slists');
 
-	Plugins::SqueezeSonic::API->submitQuery(sub {
+	Plugins::SqueezeSonic::API->submitQuery(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{searchResult3}->{song} }, sub {
 		my $results = shift;
 		
 		if (!$results) {
@@ -248,7 +270,7 @@ sub search {
 		$cb->( { 
 			items => $items
 		} );
-	}, $query);
+	}), $query);
 }
 
 sub podcastsList {
@@ -299,7 +321,7 @@ sub podcast {
 				items => $episodes
 			});
 
-        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . $args->{podcast_id} . "&includeEpisodes=true");
+        }, 'getPodcasts',$args->{podcast_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{podcast_id}) . "&includeEpisodes=true");
 }
 
 sub playlistsList {
@@ -323,7 +345,7 @@ sub _formatPlaylist {
 	my ($playlist) = @_;
 
 	my $formated = {
-			name  => $playlist->{name} . ($playlist->{comment} ? ' - ' : ''),
+			name  => $playlist->{name} . ($playlist->{comment} ? " - $playlist->{comment}" : ''),
 			image => $playlist->{image},
 			type  => 'playlist',
 			url   => \&playlist,
@@ -336,7 +358,7 @@ sub _formatPlaylist {
 
 sub playlist {
 	my ($client, $cb, $params, $args) = @_;
-        Plugins::SqueezeSonic::API->get(sub {
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{playlist}->{entry} }, sub {
                         my $playlist = shift;
                         my $tracks = [];
 
@@ -346,7 +368,7 @@ sub playlist {
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . $args->{playlist_id});
+        }), 'getPlaylist',$args->{playlist_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{playlist_id}));
 }
 
 sub albumList {
@@ -357,7 +379,7 @@ sub albumList {
 
 	if ($args->{mode} eq "byGenre") {
         	$id = $args->{genre};
-               	$pa = "type=byGenre&genre=" . $args->{genre} . "&size=" . $prefs->get('slists');
+               	$pa = "type=byGenre&genre=" . uri_escape_utf8($args->{genre}) . "&size=" . $prefs->get('slists');
 		$img = 'html/images/albums.png';
         } else { 
 	        $id = $args->{mode};
@@ -382,6 +404,8 @@ sub albumList {
 sub _formatAlbum {
 	my ($album) = @_;
 
+	_rememberAlbumCover($album);
+
 	my $formated = {
 			name  => $album->{artist} . ($album->{artist} && $album->{name} ? ' - ' : '') . $album->{name},
 			image => $album->{image},
@@ -395,19 +419,81 @@ sub _formatAlbum {
 	return $formated;
 }
 
+# Navidrome gives the songs of an album with disc tags the id of a disc cover. For an album with art the
+# server answers it with the picture of the album, for one without art with its own placeholder (see _getImage).
+# So the cover of the album decides: it is remembered whenever an album is seen (id => cover id, '' for none).
+my %albumCover;
+
+sub _rememberAlbumCover {
+	my ($album) = @_;
+	return unless $album && defined $album->{id} && defined $album->{songCount};
+	%albumCover = () if keys %albumCover > 5000;
+	$albumCover{$album->{id}} = $album->{coverArt} // '';
+}
+
+sub _discCoverAlbum {
+	my ($track) = @_;
+	return ($track->{coverArt} // '') =~ /^dc-(.+):\d+$/ ? $1 : undef;
+}
+
+# the cover id to use for a song. For an album that is not known (its lookup failed) there is none: the
+# unknown album icon is better than a request that may never be answered.
+sub _trackCover {
+	my ($track) = @_;
+	my $albumId = _discCoverAlbum($track);
+	return $track->{coverArt} unless defined $albumId;
+	return $albumCover{$albumId} // '';
+}
+
+# calls back once the album of a song with a disc cover is known (one request, kept like any album)
+sub _withAlbumCover {
+	my ($track, $cb) = @_;
+	my $albumId = _discCoverAlbum($track);
+	return $cb->() if !defined $albumId || defined $albumCover{$albumId};
+
+	Plugins::SqueezeSonic::API->get(sub {
+		_rememberAlbumCover(shift->{'subsonic-response'}->{album});
+		$cb->();
+	}, 'getAlbum', $albumId, $prefs->get('tmusic'), "id=" . uri_escape_utf8($albumId));
+}
+
+# the same for a list of songs, before it is made: calls back once all their albums are known
+sub _withAlbumCovers {
+	my ($songs, $cb) = @_;
+	my %unknown = map { $_ => 1 } grep { defined $_ && !defined $albumCover{$_} } map { _discCoverAlbum($_) } @{ $songs || [] };
+	my $pending = keys %unknown;
+	return $cb->() unless $pending;
+
+	_withAlbumCover({ coverArt => "dc-$_:1" }, sub { $cb->() unless --$pending }) for keys %unknown;
+}
+
+# wraps what is done with a server answer, so that the albums of the songs in it are looked up first
+sub _afterAlbumCovers {
+	my ($songs, $cb) = @_;
+	return sub {
+		my $answer = shift;
+		_withAlbumCovers($songs->($answer), sub { $cb->($answer) });
+	};
+}
+
 sub album {
 	my ($client, $cb, $params, $args) = @_;
         Plugins::SqueezeSonic::API->get(sub {
                         my $album = shift;
                         my $tracks = [];
 
+                        _rememberAlbumCover($album->{'subsonic-response'}->{album});
                         foreach my $track ( @{$album->{'subsonic-response'}->{album}->{song}} ) {
+                                # a song without a picture of its own gets the one of the album. The same for
+                                # a disc cover ("dc-"): Navidrome gives those to songs of albums without any art
+                                $track->{coverArt} = $album->{'subsonic-response'}->{album}->{coverArt}
+                                        if !$track->{coverArt} || $track->{coverArt} =~ /^dc-/;
                                 push @$tracks, _formatTrack(_cacheTrack($track));
                         }
                         $cb->({
                                 items => $tracks
                         });
-        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . $args->{album_id});
+        }, 'getAlbum',$args->{album_id},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{album_id}));
 }
 
 sub _formatTrack {
@@ -422,13 +508,18 @@ sub _formatTrack {
                 	on_select => 'play',
                 	playall   => 1,
         };
+	if ($prefs->get('showTrackNumber') && $track->{track}) {
+		# saved favorites keep the name without the number
+		$formated->{favorites_title} = $formated->{name};
+		$formated->{$_} = "$track->{track}. $formated->{$_}" for qw(name line1);
+	}
 	return $formated;
 }
 
 sub _cacheTrack {
 	my ($track) = @_;
 
-	$track->{image} = _getImage($track->{coverArt});
+	$track->{image} = _getImage(_trackCover($track));
 
 	my $format = $track->{suffix};
 	if ($prefs->get('transcodeFormat') eq 'auto') {
@@ -445,8 +536,12 @@ sub _cacheTrack {
 	}
 	my $bitrate = "raw";
 	if ($prefs->get('transcodeBitrate') ne 'raw') {
-		$bitrate = "$prefs->get('transcodeBitrate')";
-		$track->{bitrate} = $prefs->get('transcode');
+		$bitrate = $prefs->get('transcodeBitrate');
+		$track->{bitrate} = $bitrate;
+	}
+	# above the limit the song has to be re-encoded, which only a lossy format can do
+	if ($bitrate ne 'raw' && $track->{bitRate} > $bitrate && $format !~ /^(?:mp3|ogg|oga|opus|aac)$/) {
+		$format = 'mp3';
 	}
 	my $tid = $track->{id} . "-" . $bitrate . "." . $format;
 
@@ -530,19 +625,34 @@ sub genre {
         });
 }
 
+# Starts a radio from the server's answer. When the server fails, or has no songs, the queue is left alone
+# (playing an empty list would clear it) and the page says why.
+sub _playRadio {
+	my ($client, $cb, $radio, $key) = @_;
+
+	my $answer = $radio->{'subsonic-response'} || {};
+	if (($answer->{status} || '') ne 'ok') {
+		my $message = $answer->{error}->{message} || $radio->{error};
+		return $cb->({ items => [{
+			name => join(' - ', grep { $_ } cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_FAILED'), $message),
+			type => 'textarea',
+		}] });
+	}
+
+	my @songs = @{ $answer->{$key}->{song} || [] };
+	return $cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_RADIO_EMPTY'), type => 'text' }] }) unless @songs;
+
+	my $tracks = [ map { _cacheTrack($_)->{play} } @songs ];
+	$client->execute( ["playlist", "playtracks", "listref", $tracks] );
+	$cb->({ items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_STARTRADIO'), type => 'text' }] });
+}
+
 sub startRadioGenre {
         my ($client, $cb, $params, $args) = @_;
 	
-        Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{songsByGenre}->{song}} ) {
-			$track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . $args->{genre} . "&count=" . $prefs->get('slists'));
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{songsByGenre}->{song} }, sub {
+                _playRadio($client, $cb, shift, 'songsByGenre');
+        }),'getSongsByGenre',$args->{genre},$prefs->get('tmusic'),"genre=" . uri_escape_utf8($args->{genre}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artist {
@@ -586,7 +696,7 @@ sub artist {
 		$cb->( {
 			items => $items
 		} );
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub _formatArtist {
@@ -608,16 +718,9 @@ sub startRadioArtist {
 
         my $id = $args->{artistId};
 
-        Plugins::SqueezeSonic::API->get(sub {
-                my $radio = shift;
-                my $tracks =[];
-
-                foreach my $track ( @{$radio->{'subsonic-response'}->{similarSongs2}->{song}} ) {
-                        $track = _cacheTrack($track);
-                        push @$tracks, $track->{play};
-                }
-		$client->execute( ["playlist", "playtracks", "listref", $tracks] );
-        },'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId} . "&count=" . $prefs->get('slists'));
+        Plugins::SqueezeSonic::API->get(_afterAlbumCovers(sub { shift->{'subsonic-response'}->{similarSongs2}->{song} }, sub {
+                _playRadio($client, $cb, shift, 'similarSongs2');
+        }),'getSimilarSongs2',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}) . "&count=" . $prefs->get('slists'));
 }
 
 sub artistBio {
@@ -644,7 +747,7 @@ sub artistBio {
 		$cb->({
                         items => $items
                 });
-	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . $args->{artistId});
+	}, 'getArtistInfo2', $args->{artistId}, $prefs->get('tmusic'), "id=" . uri_escape_utf8($args->{artistId}));
 }
 
 sub artistAlbums {
@@ -663,18 +766,32 @@ sub artistAlbums {
                 $cb->({
                         items => $albums
                 });
-	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . $args->{artistId});               
+	},'getArtist',$args->{artistId},$prefs->get('tmusic'),"id=" . uri_escape_utf8($args->{artistId}));               
 }
 
 sub _getImage {
 	my ($imageId)= @_;
-	my $auth = Plugins::SqueezeSonic::API->getAuth();
+	# some servers have no cover art for an item: Lyrion's own "unknown album" picture
+	return 'html/images/cover.png' unless defined $imageId && length $imageId;
 
-	my $art = $prefs->get('suburl') . "/rest/getCoverArt?id=" . $imageId . "&size=" . $prefs->get('asize') . "&$auth";
+	# A disc cover ("dc-") is not asked for as such: for an album without art, Navidrome answers with its own
+	# picture, as WebP, and Lyrion's image proxy never finishes with it (the thumbnail stays blank and the
+	# request times out). Songs go through _trackCover, which replaces it with the cover of the album.
+	return 'html/images/cover.png' if $imageId =~ /^dc-/;
+	my $auth = Plugins::SqueezeSonic::API::coverAuth();
+
+	my $art = $prefs->get('suburl') . "/rest/getCoverArt?id=" . uri_escape_utf8($imageId) . "&size=" . $prefs->get('asize') . "&$auth";
 	return $art;
 }
 
 sub cleanup {
+	my ($client, $cb) = @_;
+
 	Plugins::SqueezeSonic::API->cacheClear;
+	# the transparent image replaces the big refresh icon, which the web interface would show on top
+	$cb->({
+		image => 'html/images/spacer.gif',
+		items => [{ name => cstring($client, 'PLUGIN_SQUEEZESONIC_REFRESHED'), type => 'text' }],
+	});
 }
 1;
