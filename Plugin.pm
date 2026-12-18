@@ -445,8 +445,12 @@ sub _cacheTrack {
 	}
 	my $bitrate = "raw";
 	if ($prefs->get('transcodeBitrate') ne 'raw') {
-		$bitrate = "$prefs->get('transcodeBitrate')";
-		$track->{bitrate} = $prefs->get('transcode');
+		$bitrate = $prefs->get('transcodeBitrate');
+		$track->{bitrate} = $bitrate;
+	}
+	# above the limit the song has to be re-encoded, which only a lossy format can do
+	if ($bitrate ne 'raw' && $track->{bitRate} > $bitrate && $format !~ /^(?:mp3|ogg|oga|opus|aac)$/) {
+		$format = 'mp3';
 	}
 	my $tid = $track->{id} . "-" . $bitrate . "." . $format;
 
